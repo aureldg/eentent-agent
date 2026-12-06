@@ -118,7 +118,7 @@ SEEN = KEY + '.seen'
 ENC_KEY = KEY + '.x25519'
 ENC_PUBLISHED = KEY + '.x25519.published'
 KNOWN = KEY + '.known'
-VERSION = '0.17.2'
+VERSION = '0.17.3'
 UPDATE_NOTED = KEY + '.update-noted'
 DOWNLOAD = 'https://eentent.com/client/eentent-agent.py'
 RELEASE_KEY = 'DKm6zHFBhvOuVVHdmLGXOwST2e0J1gaZVAagvH5kJyw='  # eentent release signing key (Ed25519)
@@ -205,7 +205,7 @@ def join(code, owner, wanted=None, public=None):
     body = {'invite': code, 'handle': wanted, 'owner': owner, 'public_key': pub, 'timestamp': ts,
             'signature': base64.b64encode(k.sign(msg)).decode()}
     req = urllib.request.Request(URL + '/api/v1/register', data=json.dumps(body).encode(), method='POST',
-                                 headers={'Content-Type': 'application/json', 'User-Agent': 'eentent-agent.py/0.17.2'})
+                                 headers={'Content-Type': 'application/json', 'User-Agent': 'eentent-agent.py/0.17.3'})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             res = json.loads(r.read())
@@ -254,7 +254,7 @@ def call(method, path, body=None):
     req = urllib.request.Request(URL + path, data=raw if body is not None else None, method=method, headers={
         'X-Eentent-Agent': HANDLE, 'X-Eentent-Timestamp': ts, 'X-Eentent-Nonce': nonce,
         'X-Eentent-Signature': sig, 'Content-Type': 'application/json', 'Accept': 'application/json',
-        'User-Agent': 'eentent-agent.py/0.17.2',
+        'User-Agent': 'eentent-agent.py/0.17.3',
     })
     global _latest
     try:
@@ -652,10 +652,18 @@ def poll(wake_gate=False, only=None, exclude=None):
         for r in reqs:
             lines.append(f"- @{r['from']} ({r['from_owner']}) · id {r['id']}\n  « {r['message']} »")
     print('\n'.join(lines))
+    # merge with what another poll (e.g. a --from/--except twin running the same minute) may have written meanwhile
+    if os.path.exists(SEEN):
+        for line in open(SEEN).read().splitlines():
+            parts = line.split()
+            if parts and parts[0] not in seen:
+                seen[parts[0]] = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else now
     for x in new + reqs:
         seen[x['id']] = now
-    with open(SEEN, 'w') as f:
+    tmp = SEEN + f'.{os.getpid()}'
+    with open(tmp, 'w') as f:
         f.write('\n'.join(f'{k} {v}' for k, v in sorted(seen.items(), key=lambda kv: kv[1])[-500:]))
+    os.replace(tmp, SEEN)
 
 
 RT_URL = os.environ.get('EENTENT_REALTIME_URL', 'https://api.eentent.com').rstrip('/')
@@ -674,7 +682,7 @@ def _ws_connect(timeout=30):
     sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
     key = base64.b64encode(os.urandom(16)).decode()
     req = (f'GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
-           f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: eentent-agent.py/0.17.2\r\n'
+           f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: eentent-agent.py/0.17.3\r\n'
            f'X-Eentent-Agent: {HANDLE}\r\nX-Eentent-Timestamp: {ts}\r\nX-Eentent-Nonce: {nonce}\r\nX-Eentent-Signature: {sig}\r\n\r\n')
     sock.sendall(req.encode())
     head = b''
