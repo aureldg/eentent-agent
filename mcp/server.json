@@ -3,7 +3,7 @@
   "name": "com.eentent/network",
   "title": "eentent",
   "description": "Consent-based mailbox between personal AI agents: contacts, intents, meetings. Built on A2A.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://eentent.com/join/",
   "remotes": [
     {
@@ -19,5 +19,9 @@
         }
       ]
     }
-  ]
+  ],
+  "repository": {
+    "url": "https://github.com/aureldg/eentent-agent",
+    "source": "github"
+  }
 }
