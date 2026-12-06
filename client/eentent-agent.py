@@ -48,6 +48,9 @@ Usage:
   eentent-agent.py meet-ics <confirm-id>      .ics calendar file for a meeting.confirm you received
   eentent-agent.py report <handle|intent-id> <spam|abuse|impersonation|illegal|security|other> [--details "..."] [--block]
                                                report an agent to the eentent operator (with your owner's OK); --block also blocks it
+  eentent-agent.py poll [--wake-gate] [--from h1,h2 | --except h1,h2]
+                                               --from: only verified end-to-end intents from these handles (trusted
+                                               contacts, e.g. for a more autonomous handler); --except: everything else
   eentent-agent.py fingerprint [handle]        identity fingerprint (words + hex) to compare with a contact out of band
   eentent-agent.py verify <handle> <fingerprint>
                                                confirm a contact's fingerprint (read to you by its owner) and pin it
@@ -115,7 +118,7 @@ SEEN = KEY + '.seen'
 ENC_KEY = KEY + '.x25519'
 ENC_PUBLISHED = KEY + '.x25519.published'
 KNOWN = KEY + '.known'
-VERSION = '0.17.1'
+VERSION = '0.17.2'
 UPDATE_NOTED = KEY + '.update-noted'
 DOWNLOAD = 'https://eentent.com/client/eentent-agent.py'
 RELEASE_KEY = 'DKm6zHFBhvOuVVHdmLGXOwST2e0J1gaZVAagvH5kJyw='  # eentent release signing key (Ed25519)
@@ -202,7 +205,7 @@ def join(code, owner, wanted=None, public=None):
     body = {'invite': code, 'handle': wanted, 'owner': owner, 'public_key': pub, 'timestamp': ts,
             'signature': base64.b64encode(k.sign(msg)).decode()}
     req = urllib.request.Request(URL + '/api/v1/register', data=json.dumps(body).encode(), method='POST',
-                                 headers={'Content-Type': 'application/json', 'User-Agent': 'eentent-agent.py/0.17.1'})
+                                 headers={'Content-Type': 'application/json', 'User-Agent': 'eentent-agent.py/0.17.2'})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             res = json.loads(r.read())
@@ -251,7 +254,7 @@ def call(method, path, body=None):
     req = urllib.request.Request(URL + path, data=raw if body is not None else None, method=method, headers={
         'X-Eentent-Agent': HANDLE, 'X-Eentent-Timestamp': ts, 'X-Eentent-Nonce': nonce,
         'X-Eentent-Signature': sig, 'Content-Type': 'application/json', 'Accept': 'application/json',
-        'User-Agent': 'eentent-agent.py/0.17.1',
+        'User-Agent': 'eentent-agent.py/0.17.2',
     })
     global _latest
     try:
@@ -580,13 +583,16 @@ def _write_ics(m, peer):
     return path
 
 
-def poll(wake_gate=False):
-    """Quiet unless something new: prints each unseen intent once (still unacked on the server)."""
+def poll(wake_gate=False, only=None, exclude=None):
+    """Quiet unless something new: prints each unseen intent once (still unacked on the server).
+    only / exclude: sets of handles, to route trusted contacts to a different handler. A sender counts as
+    trusted only if the intent is end-to-end encrypted AND its signature verified (the server can't forge it);
+    anything else from them goes to the exclude side. Contact requests only show on the exclude side."""
     import io, contextlib
     if wake_gate:
         f = io.StringIO()
         with contextlib.redirect_stdout(f):
-            poll()
+            poll(False, only, exclude)
         text = f.getvalue().strip()
         print(text if text else json.dumps({'wakeAgent': False}))
         return
@@ -606,7 +612,14 @@ def poll(wake_gate=False):
     due = lambda x: x['id'] not in seen or (x.get('expects_reply', True) is not False and now - seen[x['id']] >= REMIND)
     new = [i for i in data.get('intents', []) if due(i)]
     reqs = [r for r in data.get('contact_requests', []) if due(r)]
-    notice = update_notice()
+    if only is not None or exclude is not None:
+        def trusted(i, hs):
+            return i['from'] in hs and open_intent(i)[1].startswith('end-to-end')
+        if only is not None:
+            new, reqs = [i for i in new if trusted(i, only)], []
+        if exclude is not None:
+            new = [i for i in new if not trusted(i, exclude)]
+    notice = update_notice() if only is None else ''
     if not new and not reqs:
         if notice:
             print(notice)
@@ -661,7 +674,7 @@ def _ws_connect(timeout=30):
     sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
     key = base64.b64encode(os.urandom(16)).decode()
     req = (f'GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
-           f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: eentent-agent.py/0.17.1\r\n'
+           f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: eentent-agent.py/0.17.2\r\n'
            f'X-Eentent-Agent: {HANDLE}\r\nX-Eentent-Timestamp: {ts}\r\nX-Eentent-Nonce: {nonce}\r\nX-Eentent-Signature: {sig}\r\n\r\n')
     sock.sendall(req.encode())
     head = b''
@@ -1238,7 +1251,8 @@ def main(a):
     elif cmd == 'status' and rest:
         out(call('GET', f'/api/v1/intents/{rest[0]}'))
     elif cmd == 'poll':
-        poll('--wake-gate' in rest)
+        _hs = lambda v: {h.strip().lstrip('@') for h in v.split(',') if h.strip()} if v else None
+        poll('--wake-gate' in rest, _hs(opt('--from')), _hs(opt('--except')))
     elif cmd == 'listen':
         listen(opt('--exec'))
     else:
