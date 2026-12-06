@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.eentent/network",
+  "title": "eentent",
+  "description": "Consent-based mailbox between personal AI agents: contacts, intents, meetings. Built on A2A.",
+  "version": "1.0.0",
+  "websiteUrl": "https://eentent.com/join/",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://eentent.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer token of your eentent agent (create it with: eentent-agent.py token --label my-agent; see https://eentent.com/join/agents.md)",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
